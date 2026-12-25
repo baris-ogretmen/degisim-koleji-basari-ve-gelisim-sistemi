@@ -273,8 +273,33 @@
     if(/"\s*:\s*["\[{]/.test(k) && /[\[{]/.test(k)) return onar(s);
     return duz(s); }
 
+  /* Doğru şık: yapay zekâ 1, "1", "B", "B) 4" ya da şıkkın kendi yazısını gönderebilir.
+     Yalnız anlamı kesinse 0'dan başlayan sıra döner; kesin değilse -1 (anahtar uydurulmaz). */
+  function yalinSik(x){ return duz(String(x===null||x===undefined?'':x)).replace(/<[^>]*>/g,'').replace(/&nbsp;/g,' ').replace(/\s+/g,' ').trim().replace(/[.;]$/,'').toLocaleLowerCase('tr'); }
+  function sikAra(l,t){ var y=yalinSik(t), b=-1; if(!y) return -1; for(var i=0;i<l.length;i++) if(l[i]===y){ if(b>=0) return -2; b=i; } return b; }
+  function sayiMi(d){ return typeof d==='number'||(typeof d==='string'&&/^\s*\d+\s*$/.test(d)); }
+  function anahtar(d,sik,bicim){ var l=siklar((sik||[]).map(function(x){ return String(x===null||x===undefined?'':x); })).map(yalinSik), n=l.length, k, m; bicim=bicim||{};
+    if(Array.isArray(d)) return d.length===1?anahtar(d[0],sik,bicim):-1;
+    if(sayiMi(d)){ var s=Number(d), yz=sikAra(l,d); if(s%1!==0||s<0) return typeof d==='number'?(yz>=0?yz:-1):-1;
+      k=bicim.birden?s-1:s; if(k<0||k>=n) return yz>=0&&!bicim.birden?yz:-1;
+      if(typeof d==='string' && !bicim.sira && yz!==-1 && yz!==k) return -1; return k; }
+    if(typeof d!=='string'||!d.trim()) return -1;
+    var t=d.trim(); k=sikAra(l,t); if(k===-2) return -1;
+    var h=t.replace(/^(?:doğru\s+)?(?:cevap|yanıt|şık|seçenek)\s*[:=]?\s+/i,'').replace(/\s+(?:şıkkı|şık|seçeneği|seçenek)\.?$/i,'').trim(), h1=/^\(?([A-Ha-h])\s*[).:]?$/.exec(h);
+    if(h1){ m=h1[1].toUpperCase().charCodeAt(0)-65; if(m>=n) return k>=0?k:-1; return k>=0&&k!==m?-1:m; }
+    if(k>=0) return k;
+    if((h1=/^\(?([A-Ha-h])\s*([).:]|[-–](?=\s))\s*(\S[\s\S]*)$/.exec(h))){ m=h1[1].toUpperCase().charCodeAt(0)-65; k=sikAra(l,h1[3]); if(k===-2) k=l[m]===yalinSik(h1[3])?m:-1; if(m>=n) return -1; return k===m||(k===-1&&h1[2]===')')?m:-1; }
+    return -1; }
+  function anahtarla(liste,ad,en){ /* soruların dogru alanını sayıya çevirir; belirsizse -1 */
+    ad=ad||'secenekler'; if(!Array.isArray(liste)) return []; var q=liste.filter(function(x){ return x&&typeof x==='object'&&Array.isArray(x[ad]); });
+    var b=q.map(function(x){ var s=x[ad]; return { d:Array.isArray(x.dogru)&&x.dogru.length===1?x.dogru[0]:x.dogru, s:s, l:siklar(s.map(String)).map(yalinSik) }; });
+    var hepsi=b.length>0&&b.every(function(x){ return sayiMi(x.d); }), sifir=b.some(function(x){ return sayiMi(x.d)&&Number(x.d)===0; });
+    var birden=hepsi&&!sifir&&b.every(function(x){ return Number(x.d)<=x.s.length; })&&b.some(function(x){ return Number(x.d)===x.s.length&&sikAra(x.l,x.d)===-1; });
+    var sira=birden||(hepsi&&b.some(function(x){ return Number(x.d)<x.s.length&&sikAra(x.l,x.d)===-1; })&&b.every(function(x){ return Number(x.d)<x.s.length; }));
+    q.forEach(function(x,i){ x.dogru=anahtar(x.dogru,b[i].s,{birden:birden,sira:sira}); if(en&&x.dogru>=en) x.dogru=-1; }); return liste; }
+
   function paylas(t){ return /\$[^$\n]+\$|\\[A-Za-z]{2,}/.test(t)?duz(t):t; } /* kopyala/paylaş: yalnız gerçek matematik kodu varsa */
-  window.ZYAZI={ duz:duz, goster:goster, gosterDuz:gosterDuz, geri:geri, siklar:siklar, derin:derin, onar:onar, yapayMetin:yapayMetin, kacis:kacis, surum:1 };
+  window.ZYAZI={ duz:duz, goster:goster, gosterDuz:gosterDuz, geri:geri, siklar:siklar, derin:derin, onar:onar, yapayMetin:yapayMetin, anahtar:anahtar, anahtarla:anahtarla, kacis:kacis, surum:1 };
   var KAPALI=false; try{ KAPALI=localStorage.getItem('zyazi_kapali')==='1'; }catch(e){}
   if(KAPALI){ var ay=function(x){ return x===null||x===undefined?'':x; }; window.ZYAZI.duz=window.ZYAZI.goster=window.ZYAZI.geri=window.ZYAZI.kacis=window.ZYAZI.siklar=ay; window.ZYAZI.gosterDuz=kac; window.ZYAZI.derin=ay; return; }
 
@@ -1176,6 +1201,8 @@ async function callText(prompt, system, opt){
   if(hepsi429 && denendi>0) throw new Error('TUM_DOLU'); throw sonHata||new Error('Bilinmeyen hata');
 }
 /* Düz yazı kısayolları (ZYAZI katmanı sayfanın başında) */
+/* Doğru şık: 1, "1", "B", "B) 4" ya da şıkkın yazısı → sıra; anlamı kesin olmayan soru sorulmaz */
+function zDogru(l){ return ZYAZI.anahtarla(l,'secenekler',4).filter(x=>x&&x.dogru>=0); }
 function zH(s){ try{ return ZYAZI.goster(s); }catch(e){ return s==null?'':s; } }
 function zSik(l){ try{ return ZYAZI.siklar(l); }catch(e){ return l; } }
 function zDerin(v){ try{ return ZYAZI.derin(v,''); }catch(e){ return v; } }
@@ -1899,7 +1926,7 @@ async function denemeBaslat(mod, dk){
   try{
     const arr=await callJSON(seviyeMetni()+' için '+baslik+': şu ders/konulardan KARIŞIK '+soruSay+' soru üret → '+dersMetni+'. Ders kısaltmaları: '+konuKeys+'. Format: [{"q":"...","secenekler":["A","B","C","D"],"dogru":0,"cozum":"...","ders":"mat","konu":"..."}].', sys);
     if(!Array.isArray(arr)||!arr.length) throw new Error('Bos yanit');
-    const list=arr.filter(x=>x&&x.q&&Array.isArray(x.secenekler)&&x.secenekler.length>=4).map(x=>{ x.dogru=Math.max(0,Math.min(3,parseInt(x.dogru)||0)); return x; });
+    const list=zDogru(arr).filter(x=>x&&x.q&&Array.isArray(x.secenekler)&&x.secenekler.length>=4);
     if(!list.length) throw new Error('Bos yanit');
     QUIZ={ list, i:0, dogru:0, ders:(list[0]&&list[0].ders)||dersler[0].key, konu:baslik, zorluk:'orta', track:'orta', deneme:true, denemeMod:mod, denemeDk:dk||'' };
     AKTIF.rozetMeta.cozulen=(AKTIF.rozetMeta.cozulen||0)+list.length; profKaydet();
@@ -1924,7 +1951,7 @@ async function quizUret(dk, konu, zorlukZorla){
   try{
     const arr=await callJSON(seviyeMetni()+' '+d.ad+' dersi "'+konu+'" konusundan '+zorluk+' TAM 10 soru yaz. Format: [{"q":"soru metni","secenekler":["A şık","B şık","C şık","D şık"],"dogru":0,"cozum":"kısa çözüm"}]. dogru = doğru şıkkın indexi (0-3), MUTLAKA doğru olsun.', sys);
     if(!Array.isArray(arr)||!arr.length) throw new Error('Bos yanit');
-    const list=arr.filter(x=>x&&x.q&&Array.isArray(x.secenekler)&&x.secenekler.length>=4).map(x=>{ x.dogru=Math.max(0,Math.min(3,parseInt(x.dogru)||0)); return x; });
+    const list=zDogru(arr).filter(x=>x&&x.q&&Array.isArray(x.secenekler)&&x.secenekler.length>=4);
     if(!list.length) throw new Error('Bos yanit');
     QUIZ={ list, i:0, dogru:0, ders:dk, konu, zorluk:QUIZ_ZORLUK, track:CALIS_TRACK };
     quizGoster();
@@ -2040,7 +2067,8 @@ async function bilsemUret(alanK){
   try{
     const arr=await callJSON(kk.ad+' düzeyinde BİLSEM tarzı '+alanTanim+' alanından 6 soru üret. Format: [{"q":"...","secenekler":["A","B","C","D"],"dogru":0,"cozum":"neden böyle - kısa"}].', sys);
     if(!Array.isArray(arr)||!arr.length) throw new Error('Bos yanit');
-    QUIZ={ list:arr.filter(x=>x&&x.q&&Array.isArray(x.secenekler)&&x.secenekler.length>=4), i:0, dogru:0, ders:'tur', konu:'BİLSEM '+a.ad, zorluk:'bilsem', track:'guc', bilsem:true };
+    const list=zDogru(arr).filter(x=>x&&x.q&&Array.isArray(x.secenekler)&&x.secenekler.length>=4); if(!list.length) throw new Error('Bos yanit');
+    QUIZ={ list, i:0, dogru:0, ders:'tur', konu:'BİLSEM '+a.ad, zorluk:'bilsem', track:'guc', bilsem:true };
     quizGoster();
   }catch(e){ v.innerHTML='<div class="card"><div class="warn-box">'+hataCevir(e)+'</div><button class="btn btn-ghost" onclick="git(\'sinav\')">← BİLSEM</button> <button class="btn btn-primary" style="margin-top:.5rem;" onclick="bilsemBaslat('+jsq(alanK)+')">Tekrar Dene</button></div>'; }
 }
@@ -2418,7 +2446,7 @@ async function kisiselTestBaslat(){
   try{
     const arr=await callJSON('Ders kısaltmaları: '+konuKeys+'.\nÖğrencinin zorlandığı/yanıldığı noktalar:\n'+hataMetni+'\n\nBunları kapatacak 12 YENİ soru üret. Format: [{"q":"...","secenekler":["A","B","C","D"],"dogru":0,"cozum":"...","ders":"mat","konu":"..."}].', sys);
     if(!Array.isArray(arr)||!arr.length) throw new Error('Bos yanit');
-    const list=arr.filter(x=>x&&x.q&&Array.isArray(x.secenekler)&&x.secenekler.length>=4).map(x=>{ x.dogru=Math.max(0,Math.min(3,parseInt(x.dogru)||0)); return x; });
+    const list=zDogru(arr).filter(x=>x&&x.q&&Array.isArray(x.secenekler)&&x.secenekler.length>=4);
     if(!list.length) throw new Error('Bos yanit');
     QUIZ={ list, i:0, dogru:0, ders:(list[0]&&list[0].ders)||DERSLER_AKTIF()[0].key, konu:'Kişisel Tekrar', zorluk:'kisisel', kisisel:true, track:'tak' };
     AKTIF.rozetMeta.cozulen=(AKTIF.rozetMeta.cozulen||0)+list.length; profKaydet();
@@ -3643,7 +3671,7 @@ function kalemGeri(){ if(!KALEM.gecmis.length) return; const img=KALEM.gecmis.po
 function kalemTemizle(){ const cv=KALEM.cv; if(cv&&KALEM.ctx){ kalemAnlik(); KALEM.ctx.clearRect(0,0,cv.width,cv.height); } }
 
 /* ==================== OTOMATİK GÜNCELLEME KONTROLÜ (eski sürüm kalmasın) ==================== */
-const APP_SURUM='v9 · 25.12.2026';
+const APP_SURUM='v10 · 25.12.2026';
 var SURUM_DAMGA=null, SURUM_BILDIRILDI=false;
 async function surumDamgasi(){
   try{
